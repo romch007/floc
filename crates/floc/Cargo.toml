@@ -21,7 +21,7 @@ floc-ast = { workspace = true }
 floc-parser = { workspace = true }
 floc-analyzer = { workspace = true }
 cc = { workspace = true }
-clap = { workspace = true, features = ["derive", "cargo"] }
+clap = { workspace = true, features = ["derive", "cargo", "string"] }
 fastrand = { workspace = true }
 miette = { workspace = true, features = ["fancy"] }
 scopeguard = { workspace = true }

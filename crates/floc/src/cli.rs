@@ -4,9 +4,6 @@ pub use args::Args;
 use clap::CommandFactory;
 use clap::FromArgMatches;
 use clap::crate_version;
-use std::sync::LazyLock;
-
-static VERSION: LazyLock<String> = LazyLock::new(get_version);
 
 #[must_use]
 pub fn get_version() -> String {
@@ -24,6 +21,6 @@ pub fn get_version() -> String {
 pub fn parse() -> Args {
     let command = Args::command();
 
-    Args::from_arg_matches(&command.version(VERSION.as_str()).get_matches())
+    Args::from_arg_matches(&command.version(get_version()).get_matches())
         .unwrap_or_else(|e| e.exit())
 }
