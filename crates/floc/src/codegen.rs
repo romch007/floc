@@ -369,11 +369,60 @@ impl<'ctx> Compiler<'ctx> {
         let target =
             Target::from_triple(&target_triple).map_err(|err| Error::Other(err.to_string()))?;
 
+        let cpu_is_native = target_cpu == Some("native");
+        let features_are_native = target_features == Some("native");
+
+        if cpu_is_native || features_are_native {
+            // Host CPU names and features only make sense for the host architecture.
+            let arch = |triple: &TargetTriple| {
+                TargetMachine::normalize_triple(triple)
+                    .as_str()
+                    .to_string_lossy()
+                    .split('-')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let host_triple = TargetMachine::get_default_triple();
+            if arch(&target_triple) != arch(&host_triple) {
+                return Err(Error::Other(format!(
+                    "'native' CPU/features cannot be used when targeting {} from a {} host",
+                    target_triple.as_str().to_string_lossy(),
+                    host_triple.as_str().to_string_lossy(),
+                )));
+            }
+        }
+
+        let target_cpu = if cpu_is_native {
+            TargetMachine::get_host_cpu_name()
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            target_cpu.unwrap_or("generic").to_string()
+        };
+
+        let target_features = match (cpu_is_native, target_features) {
+            (_, Some("native")) => TargetMachine::get_host_cpu_features()
+                .to_string_lossy()
+                .into_owned(),
+            // Like clang's -march=native: start from host features, explicit ones override.
+            (true, Some(extra)) if !extra.is_empty() => {
+                format!(
+                    "{},{extra}",
+                    TargetMachine::get_host_cpu_features().to_string_lossy()
+                )
+            }
+            (true, _) => TargetMachine::get_host_cpu_features()
+                .to_string_lossy()
+                .into_owned(),
+            (false, features) => features.unwrap_or("").to_string(),
+        };
+
         let target_machine = target
             .create_target_machine(
                 &target_triple,
-                target_cpu.unwrap_or("generic"),
-                target_features.unwrap_or(""),
+                &target_cpu,
+                &target_features,
                 optimization_level,
                 RelocMode::PIC,
                 CodeModel::Default,
