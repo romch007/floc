@@ -1,92 +1,26 @@
 mod completions;
-mod finder;
-mod references;
+mod document;
+mod hover;
+mod index;
+mod line_index;
+mod navigation;
+mod outline;
+#[cfg(test)]
+mod test_util;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use floc_analyzer::{self as analyzer, Analyzer};
-use floc_ast::{self as ast, visitor::Visitor};
-use floc_span::Span;
-use miette::NamedSource;
 use tokio::sync::RwLock;
-use tower_lsp_server::jsonrpc::Result;
-use tower_lsp_server::ls_types::{
-    CompletionItem, CompletionItemKind, CompletionItemLabelDetails, CompletionOptions,
-    CompletionParams, CompletionResponse, Diagnostic, DiagnosticSeverity,
-    DidChangeTextDocumentParams, DidOpenTextDocumentParams, DocumentHighlight,
-    DocumentHighlightKind, DocumentHighlightParams, Hover, HoverContents, HoverParams,
-    HoverProviderCapability, InitializeParams, InitializeResult, InitializedParams,
-    InsertTextFormat, MarkupContent, MarkupKind, MessageType, OneOf, Position, Range,
-    ServerCapabilities, TextDocumentSyncCapability, TextDocumentSyncKind, Uri,
-};
+use tower_lsp_server::jsonrpc::{Error, Result};
+use tower_lsp_server::ls_types::*;
 use tower_lsp_server::{Client, LanguageServer, LspService, Server};
 
-use crate::completions::{keyword_completion_items, variable_completion_items};
-use crate::finder::Finder;
-use crate::references::{RefKind, References};
-
-#[derive(Debug)]
-struct Document {
-    pub text: miette::NamedSource<String>,
-    pub program: ast::Program,
-}
-
-impl Document {
-    /// LSP positions count UTF-16 code units; spans are byte offsets.
-    fn pos_to_offset(&self, position: Position) -> usize {
-        let text = self.text.inner();
-        let mut line = 0;
-        let mut character = 0;
-
-        for (offset, ch) in text.char_indices() {
-            if line == position.line
-                && (character >= position.character || ch == '\r' || ch == '\n')
-            {
-                return offset;
-            }
-
-            if ch == '\n' {
-                line += 1;
-                character = 0;
-            } else {
-                character += ch.len_utf16() as u32;
-            }
-        }
-
-        text.len()
-    }
-
-    fn offset_to_pos_utf16(&self, offset: usize) -> Position {
-        let mut line = 0u32;
-        let mut character = 0u32;
-        let mut count = 0usize;
-
-        for ch in self.text.inner().as_str().chars() {
-            if count >= offset {
-                break;
-            }
-
-            if ch == '\n' {
-                line += 1;
-                character = 0;
-            } else {
-                character += ch.len_utf16() as u32;
-            }
-
-            count += ch.len_utf8();
-        }
-
-        Position { line, character }
-    }
-
-    fn span_to_range_utf16(&self, span: &Span) -> Range {
-        Range {
-            start: self.offset_to_pos_utf16(span.start),
-            end: self.offset_to_pos_utf16(span.end),
-        }
-    }
-}
+use crate::completions::{
+    function_completion_items, keyword_completion_items, variable_completion_items,
+};
+use crate::document::{Document, analyze_source};
+use crate::index::RefKind;
 
 #[derive(Debug)]
 struct Backend {
@@ -106,9 +40,14 @@ impl Backend {
         let docs = self.documents.read().await;
         docs.get(uri).map(Arc::clone)
     }
-}
 
-impl Backend {
+    /// The document and the cursor offset in it.
+    async fn at(&self, position: &TextDocumentPositionParams) -> Option<(Arc<Document>, usize)> {
+        let doc = self.get_document(&position.text_document.uri).await?;
+        let offset = doc.pos_to_offset(position.position);
+        Some((doc, offset))
+    }
+
     async fn update_diagnostic(&self, diagnostics: Vec<Diagnostic>, uri: Uri) {
         // An empty list clears previously reported diagnostics.
         self.client
@@ -127,6 +66,14 @@ impl LanguageServer for Backend {
                 completion_provider: Some(CompletionOptions::default()),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 document_highlight_provider: Some(OneOf::Left(true)),
+                definition_provider: Some(OneOf::Left(true)),
+                references_provider: Some(OneOf::Left(true)),
+                rename_provider: Some(OneOf::Right(RenameOptions {
+                    prepare_provider: Some(true),
+                    work_done_progress_options: Default::default(),
+                })),
+                document_symbol_provider: Some(OneOf::Left(true)),
+                folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
                 ..Default::default()
             },
             ..Default::default()
@@ -157,6 +104,12 @@ impl LanguageServer for Backend {
         }
     }
 
+    async fn did_close(&self, params: DidCloseTextDocumentParams) {
+        let uri = params.text_document.uri;
+        self.documents.write().await.remove(&uri);
+        self.update_diagnostic(Vec::new(), uri).await;
+    }
+
     async fn shutdown(&self) -> Result<()> {
         Ok(())
     }
@@ -165,217 +118,121 @@ impl LanguageServer for Backend {
         &self,
         params: DocumentHighlightParams,
     ) -> Result<Option<Vec<DocumentHighlight>>> {
-        let position = params.text_document_position_params;
-
-        let Some(doc) = self.get_document(&position.text_document.uri).await else {
+        let Some((doc, offset)) = self.at(&params.text_document_position_params).await else {
             return Ok(None);
         };
 
-        let offset = doc.pos_to_offset(position.position);
-        let references = References::collect(&doc.program);
-
-        let highlights = references
-            .at_offset(offset)
+        let highlights = doc
+            .index
+            .occurrence_at(offset)
             .into_iter()
-            .map(|reference| DocumentHighlight {
-                range: doc.span_to_range_utf16(&reference.span),
-                kind: Some(match reference.kind {
+            .flat_map(|occurrence| doc.index.occurrences_of(occurrence.symbol))
+            .map(|occurrence| DocumentHighlight {
+                range: doc.span_to_range_utf16(&occurrence.span),
+                kind: Some(match occurrence.kind {
                     RefKind::Read => DocumentHighlightKind::READ,
-                    RefKind::Write => DocumentHighlightKind::WRITE,
+                    RefKind::Decl | RefKind::Write => DocumentHighlightKind::WRITE,
                 }),
             })
             .collect::<Vec<_>>();
 
-        if highlights.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(highlights))
-        }
+        Ok((!highlights.is_empty()).then_some(highlights))
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
-        let mut completions: Vec<CompletionItem> = Vec::new();
+        let mut completions = keyword_completion_items();
 
-        // Add keywords + functions from the standard lib
-        completions.extend(keyword_completion_items());
-
-        let uri = params.text_document_position.text_document.uri;
-        if let Some(doc) = self.get_document(&uri).await {
-            let mut analyzer = Analyzer::new(Arc::new(doc.text.clone()));
-            analyzer.analyze_program(&doc.program);
-
-            // Add the variables in scope at the cursor
-            let offset = doc.pos_to_offset(params.text_document_position.position);
+        if let Some((doc, offset)) = self.at(&params.text_document_position).await {
             completions.extend(variable_completion_items(&doc.program, offset));
-
-            // Add all functions to completion
-            for (name, function) in analyzer.functions() {
-                let mut details = String::from("(");
-                let mut snippet = format!("{name}(");
-
-                for (i, param) in function.arguments.iter().enumerate() {
-                    details += &format!("{} {}", param.1.kind, param.0);
-                    if i < function.arguments.len() - 1 {
-                        details += ", ";
-                    }
-
-                    snippet += &format!("${{{}}}", param.0);
-                    if i < function.arguments.len() - 1 {
-                        snippet += ", ";
-                    }
-                }
-
-                details += ")";
-                // TODO: something smart to check whether or not we should add a semicolon
-                snippet += ")$0";
-
-                let item = CompletionItem {
-                    label: name.clone(),
-                    kind: Some(CompletionItemKind::FUNCTION),
-                    label_details: Some(CompletionItemLabelDetails {
-                        detail: Some(details),
-                        description: None,
-                    }),
-                    insert_text: Some(snippet),
-                    insert_text_format: Some(InsertTextFormat::SNIPPET),
-                    ..Default::default()
-                };
-
-                completions.push(item);
-            }
+            completions.extend(function_completion_items(&doc.index));
         }
 
         Ok(Some(CompletionResponse::Array(completions)))
     }
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
-        if let Some(doc) = self
-            .get_document(&params.text_document_position_params.text_document.uri)
-            .await
-        {
-            // TODO: cache this?
-            // Il veut jouer à cache-cache ?
-            let mut analyzer = Analyzer::new(Arc::new(doc.text.clone()));
-            analyzer.analyze_program(&doc.program);
-
-            let offset = doc.pos_to_offset(params.text_document_position_params.position);
-
-            let mut finder = Finder::new(offset);
-            finder.visit_program(&doc.program);
-
-            if let Some(ast::Expression::FunctionCall(fn_call)) = finder.found_expr
-                && let Some(function) = analyzer.functions().get(&fn_call.name.ident)
-            {
-                return Ok(Some(get_function_doc(function)));
-            }
-        }
-
-        Ok(None)
+        let Some((doc, offset)) = self.at(&params.text_document_position_params).await else {
+            return Ok(None);
+        };
+        Ok(hover::hover(&doc, offset))
     }
-}
 
-/// Parse and analyze `text`, producing the document and the diagnostics to
-/// publish. Parse errors are reported on their own; semantic analysis only runs
-/// once the source parses cleanly, to avoid cascading noise from poison nodes.
-fn analyze_source(text: String) -> (Arc<Document>, Vec<Diagnostic>) {
-    let source = NamedSource::new("lsp.flo", text);
-    let (program, parse_diagnostics) = floc_parser::parse_recover(source.inner().as_str());
+    async fn goto_definition(
+        &self,
+        params: GotoDefinitionParams,
+    ) -> Result<Option<GotoDefinitionResponse>> {
+        let position = params.text_document_position_params;
+        let Some((doc, offset)) = self.at(&position).await else {
+            return Ok(None);
+        };
 
-    let document = Arc::new(Document {
-        program: program.unwrap_or_else(|| ast::Program {
-            function_decls: Vec::new(),
-            statements: Vec::new(),
-        }),
-        text: source.clone(),
-    });
-
-    let diagnostics = if parse_diagnostics.is_empty() {
-        // The non-`Send` analyzer stays in this sync function, away from awaits.
-        let mut analyzer = Analyzer::new(Arc::new(source));
-        analyzer.analyze_program(&document.program);
-        collect_diagnostics(&analyzer, &document)
-    } else {
-        parse_diagnostics
-            .into_iter()
-            .map(|diagnostic| Diagnostic {
-                range: document.span_to_range_utf16(&diagnostic.span),
-                message: diagnostic.message,
-                severity: Some(DiagnosticSeverity::ERROR),
-                ..Default::default()
+        Ok(navigation::definition(&doc, offset).map(|range| {
+            GotoDefinitionResponse::Scalar(Location {
+                uri: position.text_document.uri,
+                range,
             })
-            .collect()
-    };
+        }))
+    }
 
-    (document, diagnostics)
-}
+    async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
+        let position = params.text_document_position;
+        let Some((doc, offset)) = self.at(&position).await else {
+            return Ok(None);
+        };
 
-fn collect_diagnostics(analyzer: &Analyzer, document: &Document) -> Vec<Diagnostic> {
-    let mut diagnostics = Vec::new();
+        let locations = navigation::references(&doc, offset, params.context.include_declaration)
+            .into_iter()
+            .map(|range| Location {
+                uri: position.text_document.uri.clone(),
+                range,
+            })
+            .collect::<Vec<_>>();
 
-    for error in analyzer.errors() {
-        let range = error
-            .main_span()
-            .map(|s| document.span_to_range_utf16(s))
-            .unwrap_or_default();
+        Ok((!locations.is_empty()).then_some(locations))
+    }
 
-        diagnostics.push(Diagnostic {
-            range,
-            message: error.to_string(),
-            severity: Some(DiagnosticSeverity::ERROR),
+    async fn prepare_rename(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> Result<Option<PrepareRenameResponse>> {
+        let Some((doc, offset)) = self.at(&params).await else {
+            return Ok(None);
+        };
+        Ok(navigation::prepare_rename(&doc, offset).map(PrepareRenameResponse::Range))
+    }
+
+    async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
+        let position = params.text_document_position;
+        let Some((doc, offset)) = self.at(&position).await else {
+            return Ok(None);
+        };
+
+        let edits =
+            navigation::rename(&doc, offset, &params.new_name).map_err(Error::invalid_params)?;
+
+        Ok(Some(WorkspaceEdit {
+            changes: Some(HashMap::from([(position.text_document.uri, edits)])),
             ..Default::default()
-        });
+        }))
     }
 
-    for warning in analyzer.warnings() {
-        let range = warning
-            .main_span()
-            .map(|s| document.span_to_range_utf16(s))
-            .unwrap_or_default();
-
-        diagnostics.push(Diagnostic {
-            range,
-            message: warning.to_string(),
-            severity: Some(DiagnosticSeverity::WARNING),
-            ..Default::default()
-        });
+    async fn document_symbol(
+        &self,
+        params: DocumentSymbolParams,
+    ) -> Result<Option<DocumentSymbolResponse>> {
+        let Some(doc) = self.get_document(&params.text_document.uri).await else {
+            return Ok(None);
+        };
+        Ok(Some(DocumentSymbolResponse::Nested(
+            outline::document_symbols(&doc),
+        )))
     }
 
-    diagnostics
-}
-
-fn get_function_doc(function: &analyzer::Function) -> Hover {
-    let mut markdown = String::new();
-
-    markdown += "function ";
-    markdown += "**";
-    markdown += function.name.as_str();
-    markdown += "**";
-
-    markdown += "\n\n---\n\n";
-
-    markdown += "-> **";
-    markdown += function.return_type.kind.to_string().as_str();
-    markdown += "**\n";
-
-    markdown += "\n\n---\n\n";
-
-    markdown += "parameters:";
-    markdown += "\n";
-
-    for param in &function.arguments {
-        markdown += " - **";
-        markdown += param.1.kind.to_string().as_str();
-        markdown += " ";
-        markdown += param.0.as_str();
-        markdown += "**\n";
-    }
-
-    Hover {
-        contents: HoverContents::Markup(MarkupContent {
-            kind: MarkupKind::Markdown,
-            value: markdown,
-        }),
-        range: None,
+    async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {
+        let Some(doc) = self.get_document(&params.text_document.uri).await else {
+            return Ok(None);
+        };
+        Ok(Some(outline::folding_ranges(&doc)))
     }
 }
 
@@ -386,79 +243,4 @@ async fn main() {
 
     let (service, socket) = LspService::new(Backend::new);
     Server::new(stdin, stdout, socket).serve(service).await;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn document(text: &str) -> Document {
-        Document {
-            text: NamedSource::new("test.flo", text.to_string()),
-            program: ast::Program {
-                function_decls: Vec::new(),
-                statements: Vec::new(),
-            },
-        }
-    }
-
-    #[test]
-    fn pos_to_offset_handles_crlf() {
-        let text = "entier a = 1;\r\nentier b = 2;\r\necrire(b);";
-        let doc = document(text);
-
-        let offset = doc.pos_to_offset(Position {
-            line: 2,
-            character: 7,
-        });
-        assert_eq!(offset, text.find("b);").unwrap());
-    }
-
-    #[test]
-    fn pos_to_offset_counts_utf16_units() {
-        // `é` is 2 bytes in UTF-8 but 1 UTF-16 unit; `😀` is 4 bytes and 2 units.
-        let text = "# é😀\necrire(x);";
-        let doc = document(text);
-
-        assert_eq!(
-            doc.pos_to_offset(Position {
-                line: 0,
-                character: 3
-            }),
-            4
-        );
-        assert_eq!(
-            doc.pos_to_offset(Position {
-                line: 0,
-                character: 5
-            }),
-            8
-        );
-        assert_eq!(
-            doc.pos_to_offset(Position {
-                line: 1,
-                character: 7
-            }),
-            text.find("x);").unwrap()
-        );
-    }
-
-    #[test]
-    fn pos_to_offset_clamps_to_line_end() {
-        let doc = document("ab\r\ncd");
-        assert_eq!(
-            doc.pos_to_offset(Position {
-                line: 0,
-                character: 10
-            }),
-            2
-        );
-        assert_eq!(
-            doc.pos_to_offset(Position {
-                line: 5,
-                character: 0
-            }),
-            6
-        );
-    }
 }

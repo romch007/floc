@@ -387,6 +387,7 @@ version = "0.1.0"
 dependencies = [
  "floc-analyzer",
  "floc-ast",
+ "floc-lexer",
  "floc-parser",
  "floc-span",
  "miette",

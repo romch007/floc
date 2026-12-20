@@ -109,6 +109,14 @@ pub enum Token<'source> {
     Identifier(&'source str),
 }
 
+/// Whether `text` is exactly one identifier, keywords excluded.
+#[must_use]
+pub fn is_identifier(text: &str) -> bool {
+    let mut lexer = Token::lexer(text);
+    matches!(lexer.next(), Some(Ok(Token::Identifier(ident))) if ident == text)
+        && lexer.next().is_none()
+}
+
 impl fmt::Display for Token<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -158,5 +166,13 @@ mod tests {
     fn overflowing_integer_does_not_panic() {
         let tokens = Token::lexer("99999999999999999999").collect::<Vec<_>>();
         assert_eq!(tokens, [Ok(Token::Integer(u64::MAX))]);
+    }
+
+    #[test]
+    fn is_identifier_rejects_keywords_and_extra_tokens() {
+        assert!(is_identifier("total_2"));
+        for text in ["", "si", "Vrai", "2x", "a b", "a#b", "é"] {
+            assert!(!is_identifier(text), "{text:?}");
+        }
     }
 }

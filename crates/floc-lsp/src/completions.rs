@@ -5,6 +5,8 @@ use tower_lsp_server::ls_types::{
     CompletionItem, CompletionItemKind, CompletionItemLabelDetails, Documentation, InsertTextFormat,
 };
 
+use crate::index::SymbolIndex;
+
 pub fn keyword_completion_items() -> Vec<CompletionItem> {
     vec![
         CompletionItem {
@@ -107,6 +109,41 @@ pub fn variable_completion_items(program: &ast::Program, offset: usize) -> Vec<C
                 description: None,
             }),
             ..CompletionItem::default()
+        })
+        .collect()
+}
+
+pub fn function_completion_items(index: &SymbolIndex) -> Vec<CompletionItem> {
+    index
+        .functions()
+        .filter_map(|func| {
+            let decl = func.decl.as_ref()?;
+            let details = decl
+                .params
+                .iter()
+                .map(|param| format!("{} {}", param.ty, param.name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let placeholders = decl
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, param)| format!("${{{}:{}}}", i + 1, param.name))
+                .collect::<Vec<_>>()
+                .join(", ");
+
+            Some(CompletionItem {
+                label: func.name.clone(),
+                kind: Some(CompletionItemKind::FUNCTION),
+                label_details: Some(CompletionItemLabelDetails {
+                    detail: Some(format!("({details})")),
+                    description: None,
+                }),
+                // TODO: something smart to check whether or not we should add a semicolon
+                insert_text: Some(format!("{}({placeholders})$0", func.name)),
+                insert_text_format: Some(InsertTextFormat::SNIPPET),
+                ..CompletionItem::default()
+            })
         })
         .collect()
 }

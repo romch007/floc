@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 floc-span = { workspace = true }
 floc-ast = { workspace = true }
+floc-lexer = { workspace = true }
 floc-parser = { workspace = true }
 floc-analyzer = { workspace = true }
 miette = { workspace = true }
