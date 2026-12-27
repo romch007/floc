@@ -1,0 +1,17 @@
+entier isqrt(entier n) {
+  si (n < 2) {
+    retourner n;
+  }
+
+  entier x = n / 2 + 1;
+  entier y = (x + n / x) / 2;
+
+  tantque (y < x) {
+    x = y;
+    y = (x + n / x) / 2;
+  }
+
+  retourner x;
+}
+
+ecrire(isqrt(lire()));
