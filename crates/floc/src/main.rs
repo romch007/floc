@@ -3,7 +3,6 @@ use std::{fs, io::Read, path::Path, sync::Arc};
 use clap::CommandFactory;
 use inkwell::targets::TargetMachine;
 use miette::{IntoDiagnostic, WrapErr, bail, miette};
-use scopeguard::defer;
 
 use floc::{analyzer, ast, cli, codegen, linker, llvm, parser, utils};
 
@@ -17,13 +16,13 @@ fn print_targets() -> miette::Result<()> {
             .get_name()
             .to_str()
             .into_diagnostic()
-            .wrap_err("invalid utf8 in target name")?;
+            .wrap_err("Invalid utf8 in target name")?;
 
         let description = t
             .get_description()
             .to_str()
             .into_diagnostic()
-            .wrap_err("invalid utf8 in target description")?;
+            .wrap_err("Invalid utf8 in target description")?;
 
         println!("{name:<15} - {description}");
 
@@ -63,7 +62,7 @@ fn main() -> miette::Result<()> {
     let source_file = args
         .source_file
         .clone()
-        .wrap_err("no input file provided")?;
+        .wrap_err("No input file provided")?;
 
     let (source, filename) = if let Some("-") = source_file.to_str() {
         // Read from stdin
@@ -71,7 +70,7 @@ fn main() -> miette::Result<()> {
         std::io::stdin()
             .read_to_string(&mut source)
             .into_diagnostic()
-            .wrap_err("cannot read stdin")?;
+            .wrap_err("Cannot read stdin")?;
 
         (source, "flo_out.flo")
     } else {
@@ -79,12 +78,12 @@ fn main() -> miette::Result<()> {
 
         let source = fs::read_to_string(&source_file)
             .into_diagnostic()
-            .wrap_err_with(|| format!("cannot open source file '{}'", source_file.display()))?;
+            .wrap_err_with(|| format!("Cannot open source file '{}'", source_file.display()))?;
 
         let filename = Path::new(&source_file)
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| miette!("invalid source file name '{}'", source_file.display()))?;
+            .ok_or_else(|| miette!("Invalid source file name '{}'", source_file.display()))?;
 
         (source, filename)
     };
@@ -113,7 +112,7 @@ fn main() -> miette::Result<()> {
             if args.emit_ast_as_dot {
                 ast::dot::dump_graph(&ast_prog)
                     .into_diagnostic()
-                    .wrap_err("cannot dump graph")?;
+                    .wrap_err("Cannot dump graph")?;
             }
         }
 
@@ -202,7 +201,7 @@ fn main() -> miette::Result<()> {
                 codeview: is_msvc,
             })
             .into_diagnostic()
-            .wrap_err("cannot generate debug info")?;
+            .wrap_err("Cannot generate debug info")?;
     }
 
     let declared_functions = analyzer.functions().values().collect::<Vec<_>>();
@@ -211,7 +210,7 @@ fn main() -> miette::Result<()> {
     codegen
         .emit_program(&ast_prog)
         .into_diagnostic()
-        .wrap_err("cannot compile program")?;
+        .wrap_err("Cannot compile program")?;
 
     if args.emit_ir {
         codegen.dump_to_stderr();
@@ -221,7 +220,7 @@ fn main() -> miette::Result<()> {
     codegen
         .verify()
         .into_diagnostic()
-        .wrap_err("cannot compile program")?;
+        .wrap_err("Cannot compile program")?;
 
     let target_machine = codegen::Compiler::create_target_machine(
         args.target_triple.as_deref(),
@@ -230,12 +229,12 @@ fn main() -> miette::Result<()> {
         optimization_level.into(),
     )
     .into_diagnostic()
-    .wrap_err("cannot create target matchine")?;
+    .wrap_err("Cannot create target machine")?;
 
     codegen
         .optimize(&target_machine, optimization_level)
         .into_diagnostic()
-        .wrap_err("cannot compile program")?;
+        .wrap_err("Cannot compile program")?;
 
     if args.emit_optimized_ir {
         codegen.dump_to_stderr();
@@ -247,7 +246,7 @@ fn main() -> miette::Result<()> {
     }
 
     let target_arch = llvm::get_arch_from_target_triple(target_triple)
-        .wrap_err_with(|| format!("unknown arch from target triple {target_triple}"))?;
+        .wrap_err_with(|| format!("Unknown arch from target triple {target_triple}"))?;
 
     let (llvm_file_type, llvm_output_file, exec_output_file) =
         utils::get_output_files(&args, module_name, is_msvc);
@@ -255,7 +254,7 @@ fn main() -> miette::Result<()> {
     for output_file in std::iter::once(&llvm_output_file).chain(&exec_output_file) {
         if utils::is_same_file(output_file, &source_file) {
             bail!(
-                "output file '{}' would overwrite the source file",
+                "Output file '{}' would overwrite the source file",
                 output_file.display()
             );
         }
@@ -265,19 +264,20 @@ fn main() -> miette::Result<()> {
         eprintln!("output file is {}", llvm_output_file.display());
     }
 
+    let _object_file_guard = exec_output_file.is_some().then(|| {
+        scopeguard::guard(&llvm_output_file, |path| {
+            let _ = fs::remove_file(path);
+        })
+    });
+
     codegen
         .compile(&target_machine, &llvm_output_file, llvm_file_type)
         .into_diagnostic()
-        .wrap_err("cannot compile program")?;
+        .wrap_err("Cannot compile program")?;
 
     compiler_timer.stop();
 
     if let Some(exec_output_file) = exec_output_file {
-        // Remove the object file whatever happens
-        defer! {
-            let _ = fs::remove_file(llvm_output_file.clone());
-        }
-
         if args.verbose {
             eprintln!("-- linking");
         }
@@ -302,14 +302,14 @@ fn main() -> miette::Result<()> {
                 args.verbose,
             )
         }
-        .wrap_err("cannot link")?;
+        .wrap_err("Cannot link")?;
 
         // On Apple platforms the DWARF stays in the object file, which is
         // about to be deleted: collect it into a .dSYM bundle first.
         if args.debug_info && (target_triple.contains("apple") || target_triple.contains("darwin"))
         {
             linker::run_dsymutil(&exec_output_file, args.verbose)
-                .wrap_err("cannot generate .dSYM bundle")?;
+                .wrap_err("Cannot generate .dSYM bundle")?;
         }
 
         linker_timer.stop();

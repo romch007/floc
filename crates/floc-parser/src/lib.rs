@@ -318,7 +318,7 @@ where
 }
 
 #[derive(Debug, thiserror::Error, miette::Diagnostic)]
-#[error("cannot parse program")]
+#[error("Cannot parse program")]
 #[diagnostic(code(floc::parse_error))]
 pub struct ParseError {
     #[source_code]

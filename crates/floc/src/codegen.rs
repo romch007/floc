@@ -36,6 +36,9 @@ pub enum Error {
     #[error("Verification error: {0}")]
     Verification(String),
 
+    #[error("Cannot write output file")]
+    Io(#[from] std::io::Error),
+
     #[error("LLVM Error: {0}")]
     Other(String),
 }
@@ -429,7 +432,7 @@ impl<'ctx> Compiler<'ctx> {
             )
             .ok_or_else(|| {
                 Error::Other(format!(
-                    "cannot create target machine for {}",
+                    "Cannot create target machine for {}",
                     target_triple.as_str().to_string_lossy()
                 ))
             })?;
@@ -464,9 +467,11 @@ impl<'ctx> Compiler<'ctx> {
         dest_path: &Path,
         file_type: FileType,
     ) -> Result<(), Error> {
-        target_machine
-            .write_to_file(&self.module, file_type, dest_path)
+        let buffer = target_machine
+            .write_to_memory_buffer(&self.module, file_type)
             .map_err(|err| Error::Other(err.to_string()))?;
+
+        std::fs::write(dest_path, buffer.as_slice())?;
 
         Ok(())
     }
@@ -1044,7 +1049,7 @@ impl<'ctx> Compiler<'ctx> {
         self.builder.position_at_end(trap_bb);
         let trap = Intrinsic::find("llvm.trap")
             .and_then(|trap| trap.get_declaration(&self.module, &[]))
-            .ok_or_else(|| Error::Other("cannot find llvm.trap".to_string()))?;
+            .ok_or_else(|| Error::Other("Cannot find llvm.trap".to_string()))?;
         // The trap would discard buffered output.
         let all_streams = self.context.ptr_type(AddressSpace::default()).const_null();
         self.builder

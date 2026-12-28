@@ -55,7 +55,7 @@ pub struct Function {
 
 #[derive(Debug, Clone, thiserror::Error, miette::Diagnostic)]
 pub enum Error {
-    #[error("type mismatch in operation")]
+    #[error("Type mismatch in operation")]
     #[diagnostic(code(floc::invalid_types_in_op))]
     TypeMismatchInOperation {
         #[source_code]
@@ -71,7 +71,7 @@ pub enum Error {
         operator: Span,
     },
 
-    #[error("type mismatch in {operator_name}: operands have different types")]
+    #[error("Type mismatch in {operator_name}: operands have different types")]
     #[diagnostic(code(floc::invalid_types_in_eq_or_neq))]
     TypeMismatchInEqOrNeq {
         #[source_code]
@@ -93,7 +93,7 @@ pub enum Error {
         operator: Span,
     },
 
-    #[error("type mismatch in assignment")]
+    #[error("Type mismatch in assignment")]
     #[diagnostic(code(floc::invalid_types_in_assign))]
     TypeMismatchInAssign {
         #[source_code]
@@ -110,7 +110,7 @@ pub enum Error {
         type_def: Span,
     },
 
-    #[error("type mismatch in return statement")]
+    #[error("Type mismatch in return statement")]
     #[diagnostic(code(floc::invalid_types_ret_stmt))]
     TypeMismatchInReturn {
         #[source_code]
@@ -127,7 +127,7 @@ pub enum Error {
         type_def: Span,
     },
 
-    #[error("type mismatch in condition")]
+    #[error("Type mismatch in condition")]
     #[diagnostic(code(floc::invalid_types_in_condition))]
     TypeMismatchInCondition {
         #[source_code]
@@ -139,7 +139,7 @@ pub enum Error {
         wrong_value: Span,
     },
 
-    #[error("type mismatch in function argument")]
+    #[error("Type mismatch in function argument")]
     #[diagnostic(code(floc::invalid_types_in_fn_arg))]
     TypeMismatchInFnArg {
         #[source_code]
@@ -159,7 +159,7 @@ pub enum Error {
         fn_call_name: Span,
     },
 
-    #[error("variable '{var_name}' not found")]
+    #[error("Variable '{var_name}' not found")]
     #[diagnostic(code(floc::variable_not_found))]
     VariableNotFound {
         var_name: String,
@@ -174,7 +174,7 @@ pub enum Error {
         advice: Option<String>,
     },
 
-    #[error("variable '{varname}' is already defined")]
+    #[error("Variable '{varname}' is already defined")]
     #[diagnostic(code(floc::variable_already_defined))]
     VariableAlreadyDefined {
         varname: String,
@@ -189,7 +189,7 @@ pub enum Error {
         previous_def: Span,
     },
 
-    #[error("function '{fn_name}' is already defined")]
+    #[error("Function '{fn_name}' is already defined")]
     #[diagnostic(code(floc::function_already_defined))]
     FunctionAlreadyDefined {
         fn_name: String,
@@ -204,7 +204,7 @@ pub enum Error {
         previous_def: Span,
     },
 
-    #[error("function '{fn_name}' not found")]
+    #[error("Function '{fn_name}' not found")]
     #[diagnostic(code(floc::function_not_found))]
     FunctionNotFound {
         fn_name: String,
@@ -219,7 +219,7 @@ pub enum Error {
         advice: Option<String>,
     },
 
-    #[error("return statement outside of function body")]
+    #[error("Return statement outside of function body")]
     #[diagnostic(code(floc::return_statement_outside_fn_body))]
     ReturnOutsideFunction {
         #[source_code]
@@ -229,7 +229,7 @@ pub enum Error {
         here: Span,
     },
 
-    #[error("not all code paths return")]
+    #[error("Not all code paths return")]
     #[diagnostic(code(floc::missing_return))]
     MissingReturn {
         #[source_code]
@@ -239,7 +239,7 @@ pub enum Error {
         fn_name: Span,
     },
 
-    #[error("extra statements after return")]
+    #[error("Extra statements after return")]
     #[diagnostic(code(floc::extra_stmts_after_return))]
     ExtraStmtsAfterReturn {
         #[source_code]
@@ -249,7 +249,7 @@ pub enum Error {
         stmt_span: Span,
     },
 
-    #[error("function '{func}' expected {expected} argument(s) but got {got}")]
+    #[error("Function '{func}' expected {expected} argument(s) but got {got}")]
     #[diagnostic(code(floc::arg_count_mismatch))]
     ArgumentCountMismatch {
         func: String,
@@ -271,7 +271,7 @@ pub enum Error {
         fn_def_args: Option<Span>,
     },
 
-    #[error("function name '{fn_name}' is reserved")]
+    #[error("Function name '{fn_name}' is reserved")]
     #[diagnostic(code(floc::reserved_function_name))]
     ReservedFunctionName {
         fn_name: String,
@@ -283,7 +283,7 @@ pub enum Error {
         here: Span,
     },
 
-    #[error("integer literal out of range")]
+    #[error("Integer literal out of range")]
     #[diagnostic(code(floc::integer_literal_out_of_range))]
     IntegerLiteralOutOfRange {
         #[source_code]
@@ -344,7 +344,7 @@ impl Flow {
 
 #[derive(Debug, Clone, thiserror::Error, miette::Diagnostic)]
 pub enum Warning {
-    #[error("unused variable '{varname}'")]
+    #[error("Unused variable '{varname}'")]
     #[diagnostic(code(floc::unused_variable))]
     #[diagnostic(severity(Warning))]
     UnusedVariable {
@@ -357,7 +357,7 @@ pub enum Warning {
         varname_decl_span: Span,
     },
 
-    #[error("unreachable statement")]
+    #[error("Unreachable statement")]
     #[diagnostic(code(floc::unreachable_statement))]
     #[diagnostic(severity(Warning))]
     UnreachableStatement {

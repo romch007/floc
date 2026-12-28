@@ -24,7 +24,7 @@ pub fn link_msvc(
         llvm::Arch::x86_64 => "x64",
         llvm::Arch::x86 => "x86",
         llvm::Arch::aarch64 => "arm64",
-        _ => return Err(miette::miette!("invalid arch {arch:?} for MSVC")),
+        _ => return Err(miette::miette!("Invalid arch {arch:?} for MSVC")),
     };
 
     if verbose {
@@ -32,7 +32,7 @@ pub fn link_msvc(
     }
 
     let linker = windows_registry::find_tool(msvc_arch, "link.exe")
-        .wrap_err_with(|| format!("cannot find link.exe for arch {msvc_arch}"))?;
+        .wrap_err_with(|| format!("Cannot find link.exe for arch {msvc_arch}"))?;
 
     let mut out_arg = OsString::from("/OUT:");
     out_arg.push(output_file.as_os_str());
