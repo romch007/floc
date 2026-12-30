@@ -1,9 +1,7 @@
 pub mod args;
 
 pub use args::Args;
-use clap::CommandFactory;
-use clap::FromArgMatches;
-use clap::crate_version;
+use clap::{CommandFactory, FromArgMatches, crate_version};
 
 #[must_use]
 pub fn get_version() -> String {
