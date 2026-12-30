@@ -10,9 +10,8 @@ The Flo programming language is an imperative and statically-typed language desi
 
 What you need:
 - Rust (at least 1.85.0)
-- A C++ compiler
+- A C compiler
 - LLVM 23.1
-- libclang (usually included with clang)
 
 floc has been tested on Linux, Windows, macOS, FreeBSD, NetBSD, OpenBSD, illumos and Haiku.
 

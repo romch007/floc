@@ -4,7 +4,7 @@ use clap::CommandFactory;
 use inkwell::targets::TargetMachine;
 use miette::{IntoDiagnostic, WrapErr, bail, miette};
 
-use floc::{analyzer, ast, cli, codegen, linker, llvm, parser, utils};
+use floc::{analyzer, ast, cli, codegen, linker, parser, utils};
 
 fn print_targets() -> miette::Result<()> {
     println!("Available LLVM targets:");
@@ -176,7 +176,7 @@ fn main() -> miette::Result<()> {
         .unwrap_or_else(|| default_target_triple.as_str().to_str().unwrap());
 
     let optimization_level = args.optimization_level();
-    let is_msvc = llvm::is_msvc(target_triple);
+    let is_msvc = utils::is_msvc(target_triple);
 
     let llvm_context = inkwell::context::Context::create();
     let mut codegen = codegen::Compiler::new(&llvm_context, module_name);
@@ -245,9 +245,6 @@ fn main() -> miette::Result<()> {
         eprintln!("LLVM target triple is {target_triple}");
     }
 
-    let target_arch = llvm::get_arch_from_target_triple(target_triple)
-        .wrap_err_with(|| format!("Unknown arch from target triple {target_triple}"))?;
-
     let (llvm_file_type, llvm_output_file, exec_output_file) =
         utils::get_output_files(&args, module_name, is_msvc);
 
@@ -289,7 +286,7 @@ fn main() -> miette::Result<()> {
                 &llvm_output_file,
                 &exec_output_file,
                 args.link_static,
-                &target_arch,
+                &target_machine.get_target().get_name().to_string_lossy(),
                 args.debug_info,
                 args.verbose,
             )

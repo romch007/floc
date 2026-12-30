@@ -6,8 +6,6 @@ use std::{
     process::{Command, Stdio},
 };
 
-use crate::llvm;
-
 macro_rules! os {
     ($val:expr) => {{ OsStr::new($val) }};
 }
@@ -16,15 +14,15 @@ pub fn link_msvc(
     object_file: &Path,
     output_file: &Path,
     link_static: bool,
-    arch: &llvm::Arch,
+    target_name: &str,
     debug_info: bool,
     verbose: bool,
 ) -> miette::Result<()> {
-    let msvc_arch = match arch {
-        llvm::Arch::x86_64 => "x64",
-        llvm::Arch::x86 => "x86",
-        llvm::Arch::aarch64 => "arm64",
-        _ => return Err(miette::miette!("Invalid arch {arch:?} for MSVC")),
+    let msvc_arch = match target_name {
+        "x86-64" => "x64",
+        "x86" => "x86",
+        "aarch64" => "arm64",
+        _ => return Err(miette::miette!("Invalid target {target_name} for MSVC")),
     };
 
     if verbose {

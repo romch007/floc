@@ -42,8 +42,6 @@ inkwell = { workspace = true, features = [
 ] }
 
 [build-dependencies]
-bindgen = { workspace = true }
-cc = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 clap_complete = { workspace = true }
 clap_mangen = { workspace = true }

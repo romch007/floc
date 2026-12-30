@@ -17,7 +17,6 @@ floc-lexer = { path = "crates/floc-lexer" }
 floc-parser = { path = "crates/floc-parser" }
 floc-span = { path = "crates/floc-span" }
 
-bindgen = "0.73.2"
 cc = "1.11.1"
 chumsky = "0.13.0"
 clap = "4.6.7"

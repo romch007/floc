@@ -7,5 +7,4 @@ pub use floc_span as span;
 pub mod cli;
 pub mod codegen;
 pub mod linker;
-pub mod llvm;
 pub mod utils;

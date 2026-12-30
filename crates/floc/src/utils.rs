@@ -4,6 +4,8 @@ use std::time::Instant;
 
 use std::path::{Path, PathBuf};
 
+use inkwell::targets::{TargetMachine, TargetTriple};
+
 use crate::cli;
 use crate::lexer;
 
@@ -71,6 +73,18 @@ pub fn get_output_files(
 
         (inkwell::targets::FileType::Object, object_file, exec_file)
     }
+}
+
+#[must_use]
+pub fn is_msvc(target_triple: &str) -> bool {
+    let normalized = TargetMachine::normalize_triple(&TargetTriple::create(target_triple));
+
+    normalized
+        .as_str()
+        .to_string_lossy()
+        .split('-')
+        .nth(3)
+        .is_some_and(|environment| environment.starts_with("msvc"))
 }
 
 #[must_use]
@@ -344,5 +358,16 @@ mod tests {
         let (file_type, _llvm_output, link_output) = get_output_files(&args, "testing", true);
         assert_eq!(file_type, FileType::Object);
         assert_eq!(link_output, Some(PathBuf::from("anything.docx")));
+    }
+
+    #[test]
+    fn target_triple_is_msvc() {
+        assert!(is_msvc("x86_64-pc-windows-msvc"));
+        assert!(is_msvc("aarch64-pc-windows-msvc19.33.0"));
+        assert!(is_msvc("x86_64-pc-windows"));
+        assert!(!is_msvc("x86_64-pc-windows-gnu"));
+        assert!(!is_msvc("x86_64-w64-mingw32"));
+        assert!(!is_msvc("x86_64-unknown-linux-gnu"));
+        assert!(!is_msvc("aarch64-apple-darwin"));
     }
 }
